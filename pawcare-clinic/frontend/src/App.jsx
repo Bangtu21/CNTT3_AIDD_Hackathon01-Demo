@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cancelStay, createStay, fetchHealth, fetchStays } from "./api/staysApi";
+import { acquireLock, releaseLock } from "./utils/inFlightLock";
 
 const INITIAL_FORM = {
   petName: "",
@@ -15,7 +16,8 @@ export default function App() {
   const [form, setForm] = useState(INITIAL_FORM);
   const [statusFilter, setStatusFilter] = useState("");
   const [petNameFilter, setPetNameFilter] = useState("");
-  const [cancellingId, setCancellingId] = useState(null);
+  const cancellingRef = useRef(new Set());
+  const [cancellingIds, setCancellingIds] = useState(() => new Set());
   const [banner, setBanner] = useState(null);
 
   async function refreshList(nextStatus = statusFilter, nextPetName = petNameFilter) {
@@ -53,7 +55,10 @@ export default function App() {
   }
 
   async function handleCancel(stayId) {
-    setCancellingId(stayId);
+    if (!acquireLock(cancellingRef.current, stayId)) {
+      return;
+    }
+    setCancellingIds(new Set(cancellingRef.current));
     try {
       const data = await cancelStay(stayId);
       setBanner({ type: "ok", text: `Đã huỷ đơn #${data.stay.id}` });
@@ -61,7 +66,8 @@ export default function App() {
     } catch (err) {
       setBanner({ type: "err", text: err.message });
     } finally {
-      setCancellingId(null);
+      releaseLock(cancellingRef.current, stayId);
+      setCancellingIds(new Set(cancellingRef.current));
     }
   }
 
@@ -164,7 +170,7 @@ export default function App() {
                     <button
                       type="button"
                       className="secondary"
-                      disabled={cancellingId === stay.id}
+                      disabled={cancellingIds.has(stay.id)}
                       onClick={() => handleCancel(stay.id)}
                     >
                       Huỷ

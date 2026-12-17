@@ -14,6 +14,8 @@ import com.pawcare.model.Stay;
 import com.pawcare.model.StayStatus;
 import com.pawcare.repository.StayRepository;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -95,9 +97,33 @@ class StayServiceCancelTest {
 
   @Test
   void cancelStay_freesKennelCapacityForSubsequentCreateStay() {
+    List<Stay> store = new ArrayList<>(List.of(
+        makeStayForDate(6L, "Su", LocalDate.of(2026, 12, 26), StayStatus.BOOKED),
+        makeStayForDate(7L, "Bi", LocalDate.of(2026, 12, 26), StayStatus.BOOKED),
+        makeStayForDate(8L, "Na", LocalDate.of(2026, 12, 26), StayStatus.BOOKED),
+        makeStayForDate(9L, "Xoai", LocalDate.of(2026, 12, 26), StayStatus.BOOKED)
+    ));
+    when(stayRepository.findById(any(Long.class))).thenAnswer(inv -> {
+      Long id = inv.getArgument(0);
+      return store.stream().filter(s -> s.getId().equals(id)).findFirst();
+    });
     when(stayRepository.countByCheckInDateAndKennelTypeAndStatus(
-        LocalDate.of(2026, 12, 26), KennelType.SMALL, StayStatus.BOOKED)).thenReturn(3L);
-    when(stayRepository.save(any(Stay.class))).thenAnswer(inv -> inv.getArgument(0));
+        any(LocalDate.class), any(KennelType.class), any(StayStatus.class))).thenAnswer(inv -> {
+      LocalDate date = inv.getArgument(0);
+      KennelType type = inv.getArgument(1);
+      StayStatus status = inv.getArgument(2);
+      return store.stream()
+          .filter(s -> s.getCheckInDate().equals(date) && s.getKennelType() == type && s.getStatus() == status)
+          .count();
+    });
+    when(stayRepository.save(any(Stay.class))).thenAnswer(inv -> {
+      Stay saved = inv.getArgument(0);
+      if (saved.getId() == null) {
+        saved.setId(23L);
+        store.add(saved);
+      }
+      return saved;
+    });
 
     CreateStayRequest request = new CreateStayRequest();
     request.setPetName("Bim");
@@ -106,8 +132,23 @@ class StayServiceCancelTest {
     request.setCheckInDate("2026-12-26");
     request.setNights(1);
 
+    assertThatThrownBy(() -> stayService.createStay(request))
+        .isInstanceOf(ApiException.class)
+        .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
+
+    Stay cancelled = stayService.cancelStay(6L);
+    assertThat(cancelled.getStatus()).isEqualTo(StayStatus.CANCELLED);
+
     Stay created = stayService.createStay(request);
     assertThat(created.getStatus()).isEqualTo(StayStatus.BOOKED);
     assertThat(created.getTotalPrice()).isEqualTo(200000);
+    assertThat(store).hasSize(5);
+  }
+
+  private Stay makeStayForDate(Long id, String petName, LocalDate checkInDate, StayStatus status) {
+    Stay stay = makeStay(id, petName, status, 200000, 0, 0);
+    stay.setCheckInDate(checkInDate);
+    stay.setNights(1);
+    return stay;
   }
 }
