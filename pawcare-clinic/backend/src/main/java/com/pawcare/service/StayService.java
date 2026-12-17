@@ -13,6 +13,7 @@ import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class StayService {
@@ -109,6 +110,17 @@ public class StayService {
     stay.setNights(request.getNights());
     stay.setTotalPrice(kennelType.getPricePerNight() * request.getNights());
     stay.setStatus(StayStatus.BOOKED);
+    return stayRepository.save(stay);
+  }
+
+  @Transactional
+  public Stay cancelStay(Long id) {
+    Stay stay = stayRepository.findById(id)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Stay not found"));
+    if (stay.getStatus() != StayStatus.BOOKED) {
+      throw new ApiException(HttpStatus.CONFLICT, "Only BOOKED stays can be cancelled");
+    }
+    stay.setStatus(StayStatus.CANCELLED);
     return stayRepository.save(stay);
   }
 }

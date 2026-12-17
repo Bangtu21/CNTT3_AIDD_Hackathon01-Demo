@@ -30,4 +30,10 @@ public class StayController {
     Stay created = stayService.createStay(request);
     return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("stay", created));
   }
+
+  @PostMapping("/{id}/cancel")
+  public ResponseEntity<Map<String, Stay>> cancelStay(@PathVariable Long id) {
+    Stay cancelled = stayService.cancelStay(id);
+    return ResponseEntity.ok(Map.of("stay", cancelled));
+  }
 }
