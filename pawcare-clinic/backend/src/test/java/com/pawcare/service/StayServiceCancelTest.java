@@ -12,6 +12,7 @@ import com.pawcare.exception.ApiException;
 import com.pawcare.model.KennelType;
 import com.pawcare.model.Stay;
 import com.pawcare.model.StayStatus;
+import com.pawcare.repository.RescheduleHistoryRepository;
 import com.pawcare.repository.StayRepository;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -29,11 +30,14 @@ class StayServiceCancelTest {
   @Mock
   private StayRepository stayRepository;
 
+  @Mock
+  private RescheduleHistoryRepository rescheduleHistoryRepository;
+
   private StayService stayService;
 
   @BeforeEach
   void setUp() {
-    stayService = new StayService(stayRepository, "2026-12-20");
+    stayService = new StayService(stayRepository, rescheduleHistoryRepository, "2026-12-20");
   }
 
   private Stay makeStay(Long id, String petName, StayStatus status, int totalPrice, int rescheduleCount, int totalFee) {
