@@ -122,4 +122,18 @@ class StayControllerRescheduleTest {
         .andExpect(jsonPath("$.stay.id").value(15))
         .andExpect(jsonPath("$.history").isArray());
   }
+
+  @Test
+  void rescheduleStay_returns400OnMalformedOrMissingJsonBody() throws Exception {
+    mockMvc.perform(post("/api/stays/15/reschedule")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{bad"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("Invalid JSON payload"));
+
+    mockMvc.perform(post("/api/stays/15/reschedule")
+            .contentType(MediaType.APPLICATION_JSON))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("Invalid JSON payload"));
+  }
 }

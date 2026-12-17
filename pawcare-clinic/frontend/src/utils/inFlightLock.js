@@ -9,3 +9,19 @@ export function acquireLock(inFlightSet, key) {
 export function releaseLock(inFlightSet, key) {
   inFlightSet.delete(key);
 }
+
+export function createRequestGate() {
+  let latestToken = 0;
+  return {
+    issue() {
+      latestToken += 1;
+      return latestToken;
+    },
+    invalidate() {
+      latestToken += 1;
+    },
+    isCurrent(token) {
+      return token === latestToken;
+    },
+  };
+}

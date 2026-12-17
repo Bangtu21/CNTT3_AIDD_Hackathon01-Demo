@@ -7,7 +7,7 @@ import {
   fetchStays,
   rescheduleStay,
 } from "./api/staysApi";
-import { acquireLock, releaseLock } from "./utils/inFlightLock";
+import { acquireLock, createRequestGate, releaseLock } from "./utils/inFlightLock";
 
 const INITIAL_FORM = {
   petName: "",
@@ -29,7 +29,10 @@ export default function App() {
   const [rescheduleDate, setRescheduleDate] = useState("");
   const isReschedulingRef = useRef(false);
   const [isRescheduling, setIsRescheduling] = useState(false);
-  const historyRequestRef = useRef(null);
+  const historyGateRef = useRef(null);
+  if (historyGateRef.current === null) {
+    historyGateRef.current = createRequestGate();
+  }
   const [loadingHistoryId, setLoadingHistoryId] = useState(null);
   const [historyPanel, setHistoryPanel] = useState(null);
   const [banner, setBanner] = useState(null);
@@ -88,6 +91,9 @@ export default function App() {
   }
 
   function openReschedule(stay) {
+    if (isReschedulingRef.current || cancellingRef.current.has(stay.id)) {
+      return;
+    }
     setReschedulingStay(stay);
     setRescheduleDate(stay.checkInDate);
   }
@@ -106,6 +112,8 @@ export default function App() {
         text: `Đã đổi lịch đơn #${data.stay.id} sang ${data.stay.checkInDate} (phí ${data.fee.toLocaleString("vi-VN")} VND)`,
       });
       setReschedulingStay(null);
+      historyGateRef.current.invalidate();
+      setLoadingHistoryId(null);
       setHistoryPanel({ stay: data.stay, history: data.history });
       await refreshList();
     } catch (err) {
@@ -117,20 +125,28 @@ export default function App() {
   }
 
   async function handleViewHistory(stayId) {
-    historyRequestRef.current = stayId;
+    const token = historyGateRef.current.issue();
     setLoadingHistoryId(stayId);
     try {
       const data = await fetchStayHistory(stayId);
-      if (historyRequestRef.current === stayId) {
+      if (historyGateRef.current.isCurrent(token)) {
         setHistoryPanel(data);
       }
     } catch (err) {
-      setBanner({ type: "err", text: err.message });
+      if (historyGateRef.current.isCurrent(token)) {
+        setBanner({ type: "err", text: err.message });
+      }
     } finally {
-      if (historyRequestRef.current === stayId) {
+      if (historyGateRef.current.isCurrent(token)) {
         setLoadingHistoryId(null);
       }
     }
+  }
+
+  function closeHistoryPanel() {
+    historyGateRef.current.invalidate();
+    setLoadingHistoryId(null);
+    setHistoryPanel(null);
   }
 
   return (
@@ -233,6 +249,7 @@ export default function App() {
                       <>
                         <button
                           type="button"
+                          disabled={isRescheduling || cancellingIds.has(stay.id)}
                           onClick={() => openReschedule(stay)}
                         >
                           Đổi ngày
@@ -240,7 +257,7 @@ export default function App() {
                         <button
                           type="button"
                           className="secondary"
-                          disabled={cancellingIds.has(stay.id)}
+                          disabled={cancellingIds.has(stay.id) || (isRescheduling && reschedulingStay?.id === stay.id)}
                           onClick={() => handleCancel(stay.id)}
                         >
                           Huỷ
@@ -304,7 +321,7 @@ export default function App() {
             <button
               type="button"
               className="secondary"
-              onClick={() => setHistoryPanel(null)}
+              onClick={closeHistoryPanel}
             >
               Đóng
             </button>

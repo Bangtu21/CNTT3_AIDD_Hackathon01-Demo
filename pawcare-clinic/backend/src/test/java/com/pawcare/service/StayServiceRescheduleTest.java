@@ -138,6 +138,10 @@ class StayServiceRescheduleTest {
     assertThat(second.getHistory().get(0).getId()).isLessThan(second.getHistory().get(1).getId());
 
     // Half-up rounding check for odd price (1003 * 15% = 150.45 -> 150; 1005 * 15% = 150.75 -> 151)
+    Stay oddDown15 = makeStay(89L, "OddDown15", KennelType.SMALL, LocalDate.of(2026, 12, 21), 1003, StayStatus.BOOKED, 0, 0);
+    when(stayRepository.findById(89L)).thenReturn(Optional.of(oddDown15));
+    assertThat(stayService.rescheduleStay(89L, req("2026-12-25")).getFee()).isEqualTo(150);
+
     Stay odd15 = makeStay(90L, "Odd15", KennelType.SMALL, LocalDate.of(2026, 12, 21), 1005, StayStatus.BOOKED, 0, 0);
     when(stayRepository.findById(90L)).thenReturn(Optional.of(odd15));
     assertThat(stayService.rescheduleStay(90L, req("2026-12-25")).getFee()).isEqualTo(151);
@@ -162,6 +166,10 @@ class StayServiceRescheduleTest {
     Stay odd30 = makeStay(91L, "Odd30", KennelType.SMALL, LocalDate.of(2026, 12, 20), 1005, StayStatus.BOOKED, 0, 0);
     when(stayRepository.findById(91L)).thenReturn(Optional.of(odd30));
     assertThat(stayService.rescheduleStay(91L, req("2026-12-27")).getFee()).isEqualTo(302);
+
+    Stay oddDown30 = makeStay(92L, "OddDown30", KennelType.SMALL, LocalDate.of(2026, 12, 20), 1001, StayStatus.BOOKED, 0, 0);
+    when(stayRepository.findById(92L)).thenReturn(Optional.of(oddDown30));
+    assertThat(stayService.rescheduleStay(92L, req("2026-12-27")).getFee()).isEqualTo(300);
   }
 
   @Test
@@ -218,6 +226,18 @@ class StayServiceRescheduleTest {
     assertThatThrownBy(() -> stayService.rescheduleStay(1L, req("2026-12-26")))
         .isInstanceOf(ApiException.class)
         .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
+
+    // SMALL full (4/4) on 2026-12-26 must NOT block LARGE stays on 2026-12-26
+    Stay lucky = makeStay(3L, "Lucky", KennelType.LARGE, LocalDate.of(2026, 12, 20), 500000, StayStatus.BOOKED, 0, 0);
+    when(stayRepository.findById(3L)).thenReturn(Optional.of(lucky));
+    when(stayRepository.countByCheckInDateAndKennelTypeAndStatus(
+        LocalDate.of(2026, 12, 26), KennelType.LARGE, StayStatus.BOOKED)).thenReturn(0L);
+    when(stayRepository.save(any(Stay.class))).thenAnswer(inv -> inv.getArgument(0));
+    wireHistoryStore(new ArrayList<>());
+
+    RescheduleStayResponse largeRes = stayService.rescheduleStay(3L, req("2026-12-26"));
+    assertThat(largeRes.getStay().getCheckInDate()).isEqualTo(LocalDate.of(2026, 12, 26));
+    assertThat(largeRes.getFee()).isEqualTo(150000);
   }
 
   @Test
