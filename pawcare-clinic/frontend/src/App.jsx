@@ -10,6 +10,7 @@ import {
   rescheduleStay,
 } from "./api/staysApi";
 import { acquireLock, createRequestGate, releaseLock } from "./utils/inFlightLock";
+import { onReportError, onReportSuccess } from "./utils/reportState";
 
 const INITIAL_FORM = {
   petName: "",
@@ -49,10 +50,11 @@ export default function App() {
   const activeReportDateRef = useRef("");
   const [reportDate, setReportDate] = useState("");
   const [dailyReport, setDailyReport] = useState(null);
+  const [reportError, setReportError] = useState(null);
   const [isLoadingReport, setIsLoadingReport] = useState(false);
   const [banner, setBanner] = useState(null);
 
-  async function loadDailyReport(targetDate) {
+  async function loadDailyReport(targetDate, { clearErrorBanner = false } = {}) {
     const token = reportGateRef.current.issue();
     setIsLoadingReport(true);
     try {
@@ -60,10 +62,14 @@ export default function App() {
       if (reportGateRef.current.isCurrent(token)) {
         activeReportDateRef.current = data.date;
         setDailyReport(data);
+        setReportError(null);
+        setBanner((prev) => onReportSuccess(prev, clearErrorBanner).banner);
       }
     } catch (err) {
       if (reportGateRef.current.isCurrent(token)) {
-        setBanner({ type: "err", text: err.message });
+        const next = onReportError(err.message);
+        setReportError(next.reportError);
+        setBanner(next.banner);
       }
     } finally {
       if (reportGateRef.current.isCurrent(token)) {
@@ -178,7 +184,7 @@ export default function App() {
 
   async function handleReportSubmit(event) {
     event.preventDefault();
-    await loadDailyReport(reportDate);
+    await loadDailyReport(reportDate, { clearErrorBanner: true });
   }
 
   async function handleRescheduleSubmit(event) {
@@ -515,6 +521,8 @@ export default function App() {
             Xem báo cáo
           </button>
         </form>
+
+        {reportError && <div className="banner err">{reportError}</div>}
 
         {dailyReport && (
           <div className="report-grid">
