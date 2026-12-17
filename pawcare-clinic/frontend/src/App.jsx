@@ -1,0 +1,144 @@
+import { useEffect, useState } from "react";
+import { createStay, fetchHealth, fetchStays } from "./api/staysApi";
+
+const INITIAL_FORM = {
+  petName: "",
+  ownerName: "",
+  kennelType: "SMALL",
+  checkInDate: "2026-12-24",
+  nights: 2,
+};
+
+export default function App() {
+  const [today, setToday] = useState("...");
+  const [stays, setStays] = useState([]);
+  const [form, setForm] = useState(INITIAL_FORM);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [banner, setBanner] = useState(null);
+
+  async function refreshList(nextStatus = statusFilter) {
+    try {
+      const [healthData, staysData] = await Promise.all([
+        fetchHealth(),
+        fetchStays({ status: nextStatus }),
+      ]);
+      setToday(healthData.today);
+      setStays(staysData.stays);
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  useEffect(() => {
+    refreshList();
+  }, []);
+
+  async function handleCreate(event) {
+    event.preventDefault();
+    try {
+      const data = await createStay({ ...form, nights: Number(form.nights) });
+      setBanner({ type: "ok", text: `Đã tạo đơn #${data.stay.id}` });
+      setForm(INITIAL_FORM);
+      await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  return (
+    <div>
+      <h1>PawCare - Quản lý lịch lưu trú thú cưng</h1>
+      <div className="meta">Ngày hệ thống (TODAY): {today}</div>
+
+      {banner && <div className={`banner ${banner.type}`}>{banner.text}</div>}
+
+      <div className="card">
+        <h3>Tạo đơn lưu trú mới</h3>
+        <form className="form-grid" onSubmit={handleCreate}>
+          <input
+            placeholder="Tên thú cưng"
+            value={form.petName}
+            onChange={(e) => setForm({ ...form, petName: e.target.value })}
+            required
+          />
+          <input
+            placeholder="Tên chủ nuôi"
+            value={form.ownerName}
+            onChange={(e) => setForm({ ...form, ownerName: e.target.value })}
+            required
+          />
+          <select
+            value={form.kennelType}
+            onChange={(e) => setForm({ ...form, kennelType: e.target.value })}
+          >
+            <option value="SMALL">Chuồng SMALL (200.000/đêm)</option>
+            <option value="LARGE">Chuồng LARGE (250.000/đêm)</option>
+          </select>
+          <input
+            type="date"
+            value={form.checkInDate}
+            onChange={(e) => setForm({ ...form, checkInDate: e.target.value })}
+            required
+          />
+          <input
+            type="number"
+            min="1"
+            max="30"
+            value={form.nights}
+            onChange={(e) => setForm({ ...form, nights: e.target.value })}
+            required
+          />
+          <button type="submit">Đặt lịch</button>
+        </form>
+      </div>
+
+      <div className="card">
+        <h3>Danh sách đơn lưu trú</h3>
+        <div className="filter-row">
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="">Tất cả trạng thái</option>
+            <option value="BOOKED">BOOKED</option>
+            <option value="CANCELLED">CANCELLED</option>
+            <option value="COMPLETED">COMPLETED</option>
+          </select>
+          <button type="button" onClick={() => refreshList(statusFilter)}>
+            Lọc
+          </button>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Thú cưng</th>
+              <th>Chủ nuôi</th>
+              <th>Chuồng</th>
+              <th>Ngày nhận</th>
+              <th>Số đêm</th>
+              <th>Tổng tiền</th>
+              <th>Phí đổi</th>
+              <th>Số lần đổi</th>
+              <th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody>
+            {stays.map((stay) => (
+              <tr key={stay.id}>
+                <td>{stay.id}</td>
+                <td>{stay.petName}</td>
+                <td>{stay.ownerName}</td>
+                <td>{stay.kennelType}</td>
+                <td>{stay.checkInDate}</td>
+                <td>{stay.nights}</td>
+                <td>{stay.totalPrice.toLocaleString("vi-VN")}</td>
+                <td>{(stay.totalFee || 0).toLocaleString("vi-VN")}</td>
+                <td>{stay.rescheduleCount || 0}</td>
+                <td>{stay.status}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

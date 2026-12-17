@@ -1,0 +1,77 @@
+diff --git a/backend/src/main/java/com/pawcare/repository/StayRepository.java b/backend/src/main/java/com/pawcare/repository/StayRepository.java
+--- a/backend/src/main/java/com/pawcare/repository/StayRepository.java
++++ b/backend/src/main/java/com/pawcare/repository/StayRepository.java
+@@ -11,5 +11,6 @@ public interface StayRepository extends JpaRepository<Stay, Long> {
+   List<Stay> findAllByOrderByIdAsc();
+   List<Stay> findByCheckInDateAndStatus(LocalDate checkInDate, StayStatus status);
+   List<Stay> findByCompletedDateAndStatus(LocalDate completedDate, StayStatus status);
++  long countByCheckInDateAndStatus(LocalDate checkInDate, StayStatus status);
+   long countByCheckInDateAndKennelTypeAndStatus(LocalDate checkInDate, KennelType kennelType, StayStatus status);
+ }
+diff --git a/backend/src/main/java/com/pawcare/service/StayService.java b/backend/src/main/java/com/pawcare/service/StayService.java
+--- a/backend/src/main/java/com/pawcare/service/StayService.java
++++ b/backend/src/main/java/com/pawcare/service/StayService.java
+@@ -130,13 +130,60 @@ public class StayService {
+   public Stay cancelStay(Long stayId) {
+     Stay stay = stayRepository.findById(stayId)
+         .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Stay not found"));
+-    if (stay.getStatus() != StayStatus.BOOKED) {
+-      throw new ApiException(HttpStatus.CONFLICT, "Only BOOKED stays can be cancelled");
+-    }
+     stay.setStatus(StayStatus.CANCELLED);
+     return stayRepository.save(stay);
+   }
+ 
++  @Transactional
++  public Map<String, Object> rescheduleStay(Long stayId, String rawNewDate) {
++    LocalDate newDate = parseStrictDate(rawNewDate, "newDate");
++    LocalDate today = getToday();
++    if (newDate.isBefore(today)) {
++      throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot reschedule to a date in the past");
++    }
++
++    Stay stay = stayRepository.findById(stayId)
++        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Stay not found"));
++    if (stay.getStatus() != StayStatus.BOOKED) {
++      throw new ApiException(HttpStatus.CONFLICT, "Only BOOKED stays can be rescheduled");
++    }
++    if (newDate.equals(stay.getCheckInDate())) {
++      throw new ApiException(HttpStatus.BAD_REQUEST, "newDate must differ from current checkInDate");
++    }
++    if (stay.getRescheduleCount() >= MAX_RESCHEDULE_COUNT) {
++      throw new ApiException(HttpStatus.CONFLICT, "Maximum reschedule limit (2) reached");
++    }
++
++    long daysBefore = ChronoUnit.DAYS.between(stay.getCheckInDate(), newDate);
++    if (daysBefore < 0) {
++      throw new ApiException(HttpStatus.CONFLICT, "Cannot reschedule a stay whose check-in date has passed");
++    }
++
++    long usedCapacity = stayRepository.countByCheckInDateAndStatus(newDate, StayStatus.BOOKED);
++    if (usedCapacity >= MAX_CAPACITY_PER_TYPE) {
++      throw new ApiException(HttpStatus.CONFLICT, "No available kennels of this type on the new date");
++    }
++
++    LocalDate oldDate = stay.getCheckInDate();
++    int fee = calculateRescheduleFee(stay.getTotalPrice(), daysBefore);
++    stay.setCheckInDate(newDate);
++    stay.setRescheduleCount(stay.getRescheduleCount() + 1);
++    stay.setTotalFee(stay.getTotalFee() + fee);
++    Stay savedStay = stayRepository.save(stay);
++
++    RescheduleLog log = new RescheduleLog();
++    log.setStayId(stayId);
++    log.setOldDate(oldDate);
++    log.setNewDate(newDate);
++    log.setDaysBefore((int) daysBefore);
++    log.setFee(fee);
++    log.setCreatedAt(today);
++    rescheduleLogRepository.save(log);
++
++    List<RescheduleLog> history = rescheduleLogRepository.findByStayIdOrderByIdAsc(stayId);
++    return Map.of("stay", savedStay, "fee", fee, "history", history);
++  }
++
+   @Transactional
+   public Stay completeStay(Long stayId, CompleteStayRequest request) {
+     Stay stay = stayRepository.findById(stayId)
