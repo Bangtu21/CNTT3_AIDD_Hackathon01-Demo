@@ -22,6 +22,8 @@ h1 { color: #b91c1c; margin-bottom: 4px; }
 }
 .filter-row {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
   margin-bottom: 12px;
 }
@@ -37,6 +39,10 @@ button {
   border: none;
   cursor: pointer;
   font-weight: 600;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 button.secondary { background: #475569; margin-right: 4px; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
