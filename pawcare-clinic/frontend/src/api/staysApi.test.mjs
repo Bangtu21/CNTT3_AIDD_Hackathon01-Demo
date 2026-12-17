@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cancelStay, fetchStayHistory, fetchStays, rescheduleStay } from "./staysApi.js";
+import { cancelStay, completeStay, fetchDailyReport, fetchStayHistory, fetchStays, rescheduleStay } from "./staysApi.js";
 
 test("fetchStays builds combined status and petName query params", async () => {
   const originalFetch = globalThis.fetch;
@@ -117,6 +117,74 @@ test("fetchStayHistory requests /api/stays/:id/history and surfaces 404", async 
       json: async () => ({ error: "Stay not found" }),
     });
     await assert.rejects(() => fetchStayHistory(999), /Stay not found/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("completeStay posts loyaltyCode and surfaces validation/conflict errors", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    let calledUrl = "";
+    let calledOptions = null;
+    globalThis.fetch = async (url, options) => {
+      calledUrl = url;
+      calledOptions = options;
+      return {
+        ok: true,
+        json: async () => ({
+          stay: { id: 14, status: "COMPLETED", discount: 100000, finalAmount: 1150000 },
+        }),
+      };
+    };
+
+    const res = await completeStay(14, "PAW10");
+    assert.equal(calledUrl, "/api/stays/14/complete");
+    assert.equal(calledOptions.method, "POST");
+    assert.equal(calledOptions.headers["Content-Type"], "application/json");
+    assert.equal(calledOptions.body, JSON.stringify({ loyaltyCode: "PAW10" }));
+    assert.equal(res.stay.discount, 100000);
+
+    globalThis.fetch = async () => ({
+      ok: false,
+      status: 400,
+      json: async () => ({ error: "PAW10 requires at least 2 nights" }),
+    });
+    await assert.rejects(() => completeStay(13, "PAW10"), /PAW10 requires at least 2 nights/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("fetchDailyReport requests /api/reports/daily with optional date and surfaces 400", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    let calledUrl = "";
+    globalThis.fetch = async (url) => {
+      calledUrl = url;
+      return {
+        ok: true,
+        json: async () => ({
+          date: "2026-12-19",
+          capacity: { maxPerType: 4, small: { booked: 1, available: 3 }, large: { booked: 1, available: 3 } },
+          revenue: { completedCount: 2, totalPrice: 650000, totalFee: 60000, totalDiscount: 40000, totalFinalAmount: 670000 },
+        }),
+      };
+    };
+
+    const res = await fetchDailyReport("2026-12-19");
+    assert.equal(calledUrl, "/api/reports/daily?date=2026-12-19");
+    assert.equal(res.revenue.totalFinalAmount, 670000);
+
+    await fetchDailyReport("");
+    assert.equal(calledUrl, "/api/reports/daily");
+
+    globalThis.fetch = async () => ({
+      ok: false,
+      status: 400,
+      json: async () => ({ error: "date must be a valid YYYY-MM-DD date" }),
+    });
+    await assert.rejects(() => fetchDailyReport(""), /date must be a valid YYYY-MM-DD date/);
   } finally {
     globalThis.fetch = originalFetch;
   }
