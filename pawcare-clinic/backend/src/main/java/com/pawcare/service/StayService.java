@@ -9,6 +9,7 @@ import com.pawcare.repository.StayRepository;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -42,13 +43,38 @@ public class StayService {
     }
   }
 
-  public List<Stay> listStays(String statusFilter) {
-    List<Stay> stays = stayRepository.findAllByOrderByIdAsc();
-    if (statusFilter != null && !statusFilter.isEmpty()) {
-      StayStatus targetStatus = StayStatus.valueOf(statusFilter);
-      stays = stays.stream().filter(stay -> stay.getStatus() == targetStatus).toList();
+  private StayStatus parseStatusFilter(String statusFilter) {
+    if (statusFilter == null || statusFilter.trim().isEmpty()) {
+      return null;
     }
-    return stays;
+    try {
+      return StayStatus.valueOf(statusFilter.trim());
+    } catch (IllegalArgumentException ex) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "status must be BOOKED, CANCELLED, or COMPLETED");
+    }
+  }
+
+  private String normalizePetNameFilter(String petNameFilter) {
+    if (petNameFilter == null) {
+      return null;
+    }
+    String trimmed = petNameFilter.trim();
+    return trimmed.isEmpty() ? null : trimmed.toLowerCase(Locale.ROOT);
+  }
+
+  public List<Stay> listStays(String statusFilter, String petNameFilter) {
+    StayStatus targetStatus = parseStatusFilter(statusFilter);
+    String normalizedPetName = normalizePetNameFilter(petNameFilter);
+    List<Stay> stays = stayRepository.findAllByOrderByIdAsc();
+    if (targetStatus == null && normalizedPetName == null) {
+      return stays;
+    }
+    return stays.stream()
+        .filter(stay -> targetStatus == null || stay.getStatus() == targetStatus)
+        .filter(stay -> normalizedPetName == null
+            || (stay.getPetName() != null
+                && stay.getPetName().toLowerCase(Locale.ROOT).contains(normalizedPetName)))
+        .toList();
   }
 
   public Stay createStay(CreateStayRequest request) {
