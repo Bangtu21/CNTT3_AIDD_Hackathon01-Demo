@@ -1,5 +1,6 @@
 package com.pawcare.service;
 
+import com.pawcare.dto.CompleteStayRequest;
 import com.pawcare.dto.CreateStayRequest;
 import com.pawcare.dto.RescheduleHistoryResponse;
 import com.pawcare.dto.RescheduleStayRequest;
@@ -28,6 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class StayService {
   public static final int MAX_CAPACITY_PER_TYPE = 4;
   public static final int MAX_RESCHEDULES = 2;
+  public static final String LOYALTY_CODE_PAW10 = "PAW10";
+  public static final int MAX_LOYALTY_DISCOUNT = 100_000;
 
   private final StayRepository stayRepository;
   private final RescheduleHistoryRepository rescheduleHistoryRepository;
@@ -131,19 +134,19 @@ public class StayService {
         .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Stay not found"));
   }
 
-  private int calculateRescheduleFee(int totalPrice, long noticeDays) {
-    int ratePercent;
-    if (noticeDays >= 3) {
-      return 0;
-    } else if (noticeDays >= 1) {
-      ratePercent = 15;
-    } else {
-      ratePercent = 30;
-    }
-    return BigDecimal.valueOf(totalPrice)
-        .multiply(BigDecimal.valueOf(ratePercent))
+  private int calculateRoundedPercent(int amount, int percent) {
+    return BigDecimal.valueOf(amount)
+        .multiply(BigDecimal.valueOf(percent))
         .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP)
         .intValueExact();
+  }
+
+  private int calculateRescheduleFee(int totalPrice, long noticeDays) {
+    if (noticeDays >= 3) {
+      return 0;
+    }
+    int ratePercent = noticeDays >= 1 ? 15 : 30;
+    return calculateRoundedPercent(totalPrice, ratePercent);
   }
 
   private List<RescheduleHistoryResponse> loadHistoryResponses(Long stayId) {
@@ -213,5 +216,37 @@ public class StayService {
   public StayHistoryResponse getStayHistory(Long id) {
     Stay stay = findStayOrThrow(id);
     return new StayHistoryResponse(stay, loadHistoryResponses(stay.getId()));
+  }
+
+  @Transactional
+  public Stay completeStay(Long id, CompleteStayRequest request) {
+    Stay stay = findStayOrThrow(id);
+    if (stay.getStatus() != StayStatus.BOOKED) {
+      throw new ApiException(HttpStatus.CONFLICT, "Only BOOKED stays can be completed");
+    }
+    LocalDate today = getToday();
+    if (stay.getCheckInDate().isAfter(today)) {
+      throw new ApiException(HttpStatus.CONFLICT, "Cannot complete a stay before its check-in date");
+    }
+    String code = (request == null || request.getLoyaltyCode() == null)
+        ? ""
+        : request.getLoyaltyCode().trim();
+    int discount = 0;
+    if (!code.isEmpty()) {
+      if (!LOYALTY_CODE_PAW10.equals(code)) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid loyalty code");
+      }
+      if (stay.getNights() < 2) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "PAW10 requires at least 2 nights");
+      }
+      discount = Math.min(calculateRoundedPercent(stay.getTotalPrice(), 10), MAX_LOYALTY_DISCOUNT);
+    }
+
+    int finalAmount = stay.getTotalPrice() + stay.getTotalFee() - discount;
+    stay.setDiscount(discount);
+    stay.setFinalAmount(finalAmount);
+    stay.setStatus(StayStatus.COMPLETED);
+    stay.setCompletedDate(today);
+    return stayRepository.save(stay);
   }
 }
