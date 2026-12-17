@@ -2,6 +2,7 @@ package com.pawcare.service;
 
 import com.pawcare.dto.CompleteStayRequest;
 import com.pawcare.dto.CreateStayRequest;
+import com.pawcare.dto.DailyReportResponse;
 import com.pawcare.dto.RescheduleHistoryResponse;
 import com.pawcare.dto.RescheduleStayRequest;
 import com.pawcare.dto.RescheduleStayResponse;
@@ -248,5 +249,38 @@ public class StayService {
     stay.setStatus(StayStatus.COMPLETED);
     stay.setCompletedDate(today);
     return stayRepository.save(stay);
+  }
+
+  @Transactional(readOnly = true)
+  public DailyReportResponse getDailyReport(String rawDate) {
+    LocalDate reportDate = parseStrictDate(rawDate, "date");
+
+    int smallBooked = (int) stayRepository.countByCheckInDateAndKennelTypeAndStatus(
+        reportDate, KennelType.SMALL, StayStatus.BOOKED);
+    int largeBooked = (int) stayRepository.countByCheckInDateAndKennelTypeAndStatus(
+        reportDate, KennelType.LARGE, StayStatus.BOOKED);
+    DailyReportResponse.CapacityReport capacity = new DailyReportResponse.CapacityReport(
+        MAX_CAPACITY_PER_TYPE,
+        new DailyReportResponse.KennelCapacityReport(
+            smallBooked, Math.max(0, MAX_CAPACITY_PER_TYPE - smallBooked)),
+        new DailyReportResponse.KennelCapacityReport(
+            largeBooked, Math.max(0, MAX_CAPACITY_PER_TYPE - largeBooked)));
+
+    List<Stay> completedStays = stayRepository.findByStatusAndCompletedDate(
+        StayStatus.COMPLETED, reportDate);
+    long totalPrice = 0;
+    long totalFee = 0;
+    long totalDiscount = 0;
+    long totalFinalAmount = 0;
+    for (Stay stay : completedStays) {
+      totalPrice += stay.getTotalPrice();
+      totalFee += stay.getTotalFee();
+      totalDiscount += stay.getDiscount();
+      totalFinalAmount += stay.getFinalAmount();
+    }
+    DailyReportResponse.RevenueReport revenue = new DailyReportResponse.RevenueReport(
+        completedStays.size(), totalPrice, totalFee, totalDiscount, totalFinalAmount);
+
+    return new DailyReportResponse(reportDate, capacity, revenue);
   }
 }
